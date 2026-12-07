@@ -23,7 +23,522 @@
 <link rel="icon" href="media/tab-512e-v330/favicon-96.png" type="image/png" sizes="96x96">
 <link rel="apple-touch-icon" href="media/tab-512e-v330/apple-touch-icon.png">
 <link rel="manifest" href="site.webmanifest">
-<script id="wl-motion" src="media/wl-motion-31.js?v=2" async></script> <!-- live challenge animations: bump ?v= when rebuilt -->
+<script id="wl-motion" src="media/wl-motion-31.js?v=2" async></script>
+<script id="wl-tiles-v353">
+(function () {
+  "use strict";
+  function defineTilesScene() {
+    var U = WL.U, TAU = U.TAU, RAD = U.RAD, seg = U.seg, eo = U.eo, eio = U.eio, lerp = U.lerp, clamp = U.clamp, hash = U.hash;
+
+    function add(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+    function sub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+    function mul(a, k) { return [a[0] * k, a[1] * k, a[2] * k]; }
+    function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+    function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+    function norm(a) { var l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+    function mix3(a, b, k) { return [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)]; }
+    function rotXv(p, a) { var s = Math.sin(a), k = Math.cos(a); return [p[0], p[1] * k - p[2] * s, p[1] * s + p[2] * k]; }
+
+    /* ------------------------------------------------------------------ the tile (u right, v up): two quarter arcs */
+    var BW = 0.085;
+    function arc(cx, cy, r, a0, a1, n) {
+      var o = [];
+      for (var i = 0; i <= n; i++) {
+        var a = lerp(a0, a1, i / n) * RAD;
+        o.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+      }
+      return o;
+    }
+    function clipHalf(poly, f) {
+      var out = [];
+      for (var i = 0; i < poly.length; i++) {
+        var a = poly[i], b = poly[(i + 1) % poly.length], fa = f(a), fb = f(b);
+        if (fa >= 0) out.push(a);
+        if ((fa >= 0) !== (fb >= 0)) {
+          var k = fa / (fa - fb);
+          out.push([lerp(a[0], b[0], k), lerp(a[1], b[1], k)]);
+        }
+      }
+      return out;
+    }
+    function clipConvex(poly, clipPoly) {
+      var cur = poly;
+      for (var i = 0; i < clipPoly.length && cur.length > 2; i++) {
+        var p0 = clipPoly[i], p1 = clipPoly[(i + 1) % clipPoly.length];
+        var ex = p1[0] - p0[0], ey = p1[1] - p0[1];
+        cur = clipHalf(cur, function (q) { return ex * (q[1] - p0[1]) - ey * (q[0] - p0[0]); });
+      }
+      return cur;
+    }
+    function ribbon(c) {
+      var L = [], R = [];
+      c.forEach(function (p, i) {
+        var a = c[Math.max(0, i - 1)], b = c[Math.min(c.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+        var nx = -dy / l * BW / 2, ny = dx / l * BW / 2;
+        L.push([p[0] + nx, p[1] + ny]);
+        R.push([p[0] - nx, p[1] - ny]);
+      });
+      return { poly: L.concat(R.slice().reverse()), L: L, R: R, c: c };
+    }
+    var PARTS = [arc(0, 0, 0.5, 0, 90, 22), arc(1, 1, 0.5, 180, 270, 22)].map(ribbon);
+    var CUTS = [0.04, 0.04], HOP = 0.01, CARVE0 = 0.045;
+    var CUT_T = (function () { var o = [], t = CARVE0; CUTS.forEach(function (d) { o.push([t, t + d]); t += d + HOP; }); return o; })();
+    var CARVE1 = CUT_T[CUT_T.length - 1][1];
+    function turn(p, k) { for (var i = 0; i < k; i++) p = [1 - p[1], p[0]]; return p; }
+
+    /* ------------------------------------------------------------------ Option 2: 90-deg Pitched House + Brick Base */
+    var S = 0.85;
+    var L_HOUSE = 4;
+    var W_BASE = 2 * Math.SQRT2; // ~2.8284 tiles
+    var Y_OFF = -2.0 * S;        // center length along y=0
+
+    // 8 convex net panels in integer tile units (u, v), all CCW
+    var PANELS = [
+      [[-4, 0], [-2, 0], [-2, L_HOUSE], [-4, L_HOUSE]],                         // 0: left vertical wall
+      [[-2, 0], [0, 0], [0, L_HOUSE], [-2, L_HOUSE]],                           // 1: left roof slope
+      [[0, 0], [2, 0], [2, L_HOUSE], [0, L_HOUSE]],                             // 2: right roof slope
+      [[2, 0], [4, 0], [4, L_HOUSE], [2, L_HOUSE]],                             // 3: right vertical wall
+      [[-2, 0], [0, -2], [0, 0]],                                               // 4: front gable triangle
+      [[0, L_HOUSE], [2, L_HOUSE], [0, L_HOUSE + 2]],                           // 5: back gable triangle
+      [[-4, -W_BASE], [-2, -W_BASE], [-2, 0], [-4, 0]],                         // 6: front lower brick wall
+      [[2, L_HOUSE], [4, L_HOUSE], [4, L_HOUSE + W_BASE], [2, L_HOUSE + W_BASE]] // 7: back lower brick wall
+    ];
+
+    function makeTab(a, b, outDir, depth, in0, in1) {
+      var dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+      var tx = dx / l, ty = dy / l;
+      var p0 = [a[0] + tx * in0 + outDir[0] * depth, a[1] + ty * in0 + outDir[1] * depth];
+      var p1 = [b[0] - tx * in1 + outDir[0] * depth, b[1] - ty * in1 + outDir[1] * depth];
+      return [a, b, p1, p0];
+    }
+
+    // 6 non-overlapping glue tabs: [parentPanelIdx, tabPoly, hingeA, hingeB]
+    var TABS = [
+      { pIdx: 4, poly: makeTab([0, 0], [0, -2], [1, 0], 0.34, 0.30, 0.34) },
+      { pIdx: 6, poly: makeTab([-4, -W_BASE], [-2, -W_BASE], [0, -1], 0.34, 0.30, 0.30) },
+      { pIdx: 6, poly: makeTab([-2, -0.32], [-2, -W_BASE], [1, 0], 0.32, 0.32, 0.26) },
+      { pIdx: 5, poly: makeTab([0, L_HOUSE], [0, L_HOUSE + 2], [-1, 0], 0.34, 0.30, 0.34) },
+      { pIdx: 7, poly: makeTab([2, L_HOUSE + W_BASE], [4, L_HOUSE + W_BASE], [0, 1], 0.34, 0.30, 0.30) },
+      { pIdx: 7, poly: makeTab([2, L_HOUSE + 0.32], [2, L_HOUSE + W_BASE], [-1, 0], 0.32, 0.32, 0.26) }
+    ];
+
+    var CREASES = [
+      [1, [-2, 0], [-2, L_HOUSE]],
+      [1, [0, 0], [0, L_HOUSE]],
+      [2, [2, 0], [2, L_HOUSE]],
+      [0, [-4, 0], [-2, 0]],
+      [1, [-2, 0], [0, 0]],
+      [2, [0, L_HOUSE], [2, L_HOUSE]],
+      [3, [2, L_HOUSE], [4, L_HOUSE]]
+    ];
+
+    // Exact rigid-body 3D kinematics: bottom edges of side walls stay planted at z = zBase throughout the entire fold!
+    function foldHousePt(pIdx, u, v, fRoof, fWall, fEnd, zBase) {
+      var a = fRoof * 45 * RAD;
+      var b = fWall * 45 * RAD;
+      var th = fEnd * 90 * RAD;
+      var sa = Math.sin(a), ca = Math.cos(a);
+      var sab = Math.sin(a + b), cab = Math.cos(a + b);
+      var sth = Math.sin(th), cth = Math.cos(th);
+
+      var zRidge = (2 * sa + 2 * sab) * S;
+      var eLR = [-ca, 0, -sa], nLR = [-sa, 0, ca];
+      var eRR = [ca, 0, -sa], nRR = [sa, 0, ca];
+      var eLW = [-cab, 0, -sab], nLW = [-sab, 0, cab];
+      var eRW = [cab, 0, -sab], nRW = [sab, 0, cab];
+
+      function pLR(uu, vv) {
+        var d = -uu * S;
+        return [d * eLR[0], Y_OFF + vv * S, zBase + zRidge + d * eLR[2]];
+      }
+      function pRR(uu, vv) {
+        var d = uu * S;
+        return [d * eRR[0], Y_OFF + vv * S, zBase + zRidge + d * eRR[2]];
+      }
+      function pLW(uu, vv) {
+        var le = pLR(-2, vv), d = (-2 - uu) * S;
+        return [le[0] + d * eLW[0], le[1], le[2] + d * eLW[2]];
+      }
+      function pRW(uu, vv) {
+        var re = pRR(2, vv), d = (uu - 2) * S;
+        return [re[0] + d * eRW[0], re[1], re[2] + d * eRW[2]];
+      }
+
+      if (pIdx === 0) return pLW(u, v);
+      if (pIdx === 1) return pLR(u, v);
+      if (pIdx === 2) return pRR(u, v);
+      if (pIdx === 3) return pRW(u, v);
+      if (pIdx === 4) { // front gable hinged to left roof at v=0
+        var base4 = pLR(u, 0), s4 = -v * S;
+        var d4 = [-sth * nLR[0], -cth, -sth * nLR[2]];
+        return [base4[0] + s4 * d4[0], base4[1] + s4 * d4[1], base4[2] + s4 * d4[2]];
+      }
+      if (pIdx === 5) { // back gable hinged to right roof at v=L_HOUSE
+        var base5 = pRR(u, L_HOUSE), s5 = (v - L_HOUSE) * S;
+        var d5 = [-sth * nRR[0], cth, -sth * nRR[2]];
+        return [base5[0] + s5 * d5[0], base5[1] + s5 * d5[1], base5[2] + s5 * d5[2]];
+      }
+      if (pIdx === 6) { // front brick wall hinged to left vertical wall at v=0
+        var base6 = pLW(u, 0), s6 = -v * S;
+        var d6 = [-sth * nLW[0], -cth, -sth * nLW[2]];
+        return [base6[0] + s6 * d6[0], base6[1] + s6 * d6[1], base6[2] + s6 * d6[2]];
+      }
+      // pIdx === 7: back brick wall hinged to right vertical wall at v=L_HOUSE
+      var base7 = pRW(u, L_HOUSE), s7 = (v - L_HOUSE) * S;
+      var d7 = [-sth * nRW[0], cth, -sth * nRW[2]];
+      return [base7[0] + s7 * d7[0], base7[1] + s7 * d7[1], base7[2] + s7 * d7[2]];
+    }
+
+    function panelOutNormal(pIdx, fRoof, fWall, fEnd) {
+      var a = fRoof * 45 * RAD, b = fWall * 45 * RAD, th = fEnd * 90 * RAD;
+      var sa = Math.sin(a), ca = Math.cos(a);
+      var sab = Math.sin(a + b), cab = Math.cos(a + b);
+      var sth = Math.sin(th), cth = Math.cos(th);
+      var nLR = [-sa, 0, ca], nRR = [sa, 0, ca], nLW = [-sab, 0, cab], nRW = [sab, 0, cab];
+      if (pIdx === 0) return nLW;
+      if (pIdx === 1) return nLR;
+      if (pIdx === 2) return nRR;
+      if (pIdx === 3) return nRW;
+      if (pIdx === 4) return [cth * nLR[0], -sth, cth * nLR[2]];
+      if (pIdx === 5) return [cth * nRR[0], sth, cth * nRR[2]];
+      if (pIdx === 6) return [cth * nLW[0], -sth, cth * nLW[2]];
+      return [cth * nRW[0], sth, cth * nRW[2]];
+    }
+
+    /* ------------------------------------------------------------------ stamp & printing cells */
+    var MC = [-6.4, -4.6], SQ = S, H = SQ / 2, RUB = 0.06, MOUNT = 0.13;
+    var CLEAR = [0.145, 0.17], INK = [0.18, 0.23], FLIP = [0.24, 0.29];
+    var FOLD_T0 = 0.64, FOLD_T1 = 0.84;
+
+    function ori(c, r) { return hash((r * 13 + c + 7) * 3.1) > 0.5 ? 1 : 0; }
+    var PRINTS = (function () {
+      var cells = [];
+      for (var r = 6; r >= -3; r--) {
+        for (var c = -4; c <= 3; c++) {
+          var k = ori(c, r);
+          var tilePolys = [];
+          for (var pIdx = 0; pIdx < PANELS.length; pIdx++) {
+            var pClipped = [];
+            for (var pi = 0; pi < PARTS.length; pi++) {
+              var worldPoly = PARTS[pi].poly.map(function (q) {
+                var tq = turn(q, k);
+                return [c + tq[0], r + tq[1]];
+              });
+              var cp = clipConvex(worldPoly, PANELS[pIdx]);
+              if (cp.length > 2) pClipped.push(cp);
+            }
+            if (pClipped.length) tilePolys.push({ pIdx: pIdx, polys: pClipped });
+          }
+          if (tilePolys.length) cells.push({ c: c, r: r, k: k, pieces: tilePolys });
+        }
+      }
+      var o = [], t = FLIP[1];
+      var totalDur = 0.605 - FLIP[1];
+      var weights = cells.map(function (_, idx) { return idx < 3 ? 3.0 : idx < 8 ? 1.6 : 0.8; });
+      var sumW = weights.reduce(function (a, b) { return a + b; }, 0);
+      var prev = 0;
+      cells.forEach(function (cell, idx) {
+        var d = totalDur * (weights[idx] / sumW);
+        var psi = cell.k ? -90 : 0;
+        if (Math.abs(psi - prev) > 180) psi += 360 * Math.sign(prev - psi);
+        prev = psi;
+        o.push({ c: cell.c, r: cell.r, k: cell.k, pieces: cell.pieces, t0: t, d: d, psi: psi });
+        t += d;
+      });
+      return o;
+    })();
+    var HAND_END = PRINTS[PRINTS.length - 1].t0 + PRINTS[PRINTS.length - 1].d;
+    function cellCentre(c, r) { return [(c + 0.5) * S, Y_OFF + (r + 0.5) * S, 0]; }
+
+    /* ------------------------------------------------------------------ camera: [t, focus x, y, z, zoom, pitch, yaw] */
+    var F_FIRST = cellCentre(PRINTS[0].c, PRINTS[0].r);
+    var KEYS = [
+      [0.00, MC[0], MC[1], 0.2, 5.2, 52, 10],
+      [0.14, MC[0], MC[1], 0.2, 5.4, 52, 10],
+      [0.18, MC[0] + 0.08, MC[1], 0.2, 4.8, 50, 10],
+      [0.23, MC[0] + 0.08, MC[1], 0.2, 4.8, 50, 10],
+      [0.29, F_FIRST[0] - 0.5, F_FIRST[1] - 0.6, 0, 2.4, 56, 6],
+      [0.41, 0, 0.1, 0, 1.18, 60, 4],
+      [0.61, 0, 0.0, 0, 1.16, 60, 4],
+      [0.72, 0, 0.0, 1.1, 1.38, 42, 18],
+      [0.84, 0, 0.0, 1.4, 1.65, 28, 34],
+      [1.00, 0, 0.0, 1.4, 1.65, 26, -38]
+    ];
+    function camAt(t) {
+      for (var i = 0; i < KEYS.length - 1; i++) {
+        var a = KEYS[i], b = KEYS[i + 1];
+        if (t <= b[0]) {
+          var k = eio(seg(t, a[0], b[0]));
+          return a.map(function (v, j) { return lerp(v, b[j], k); });
+        }
+      }
+      return KEYS[KEYS.length - 1];
+    }
+    function wrap(g, off) {
+      function sh(p) { return [p[0] - off[0], p[1] - off[1], p[2] - off[2]]; }
+      function shA(a) { return a.map(sh); }
+      return {
+        T: g.T, V: g.V, S: g.S, screen: g.screen, P: function (p) { return g.P(sh(p)); },
+        poly: function (pts, m, o) { g.poly(shA(pts), m, o); },
+        path: function (pts, o) { g.path(shA(pts), o); },
+        box8: function (C, m, o) { g.box8(shA(C), m, o); }
+      };
+    }
+
+    /* ------------------------------------------------------------------ stamp pose */
+    function basis(alpha, psi) {
+      var s = Math.sin(psi * RAD), c = Math.cos(psi * RAD);
+      return { A: rotXv([c, s, 0], -alpha * RAD), B: rotXv([-s, c, 0], -alpha * RAD), N: rotXv([0, 0, 1], -alpha * RAD) };
+    }
+    function stampPose(t) {
+      var mat = [MC[0], MC[1], RUB + MOUNT];
+      if (t < FLIP[0]) return { C: mat, alpha: 0, psi: 0, op: 1 };
+      var first = PRINTS[0], hover = add(cellCentre(first.c, first.r), [0, 0, 0.65]);
+      if (t < FLIP[1]) {
+        var k = eio(seg(t, FLIP[0], FLIP[1])), p = mix3(mat, hover, k);
+        p[2] += 1.4 * Math.sin(Math.PI * k);
+        return { C: p, alpha: 180 * eio(seg(t, FLIP[0] + 0.005, FLIP[1] - 0.008)), psi: 0, op: 1 };
+      }
+      for (var i = 0; i < PRINTS.length; i++) {
+        var P = PRINTS[i], s = seg(t, P.t0, P.t0 + P.d);
+        if (t > P.t0 + P.d && i < PRINTS.length - 1) continue;
+        var cc = cellCentre(P.c, P.r), prev = i ? PRINTS[i - 1] : null, from = prev ? cellCentre(prev.c, prev.r) : cc, psi0 = prev ? prev.psi : 0;
+        var mv = eio(seg(s, 0, 0.42)), gap = 0.6 * (1 - eio(seg(s, 0.42, 0.58))) + 0.6 * eo(seg(s, 0.72, 1));
+        var pos = mix3(from, cc, mv);
+        pos[2] = gap + (prev ? 0.2 * Math.sin(Math.PI * mv) : 0);
+        if (t > P.t0 + P.d) {
+          var off = seg(t, HAND_END, HAND_END + 0.035);
+          return { C: add([cc[0], cc[1], 0.6], [1.1 * eo(off), 0.5 * eo(off), 1.3 * eo(off)]), alpha: 180, psi: P.psi, op: 1 - off };
+        }
+        return { C: pos, alpha: 180, psi: lerp(psi0, P.psi, mv), op: 1 };
+      }
+    }
+    function printed(P, t) { return seg(t, P.t0 + P.d * 0.68, P.t0 + P.d * 0.76); }
+
+    /* ------------------------------------------------------------------ drawing helpers */
+    function tileDraw(G, map, col, o, clipU) {
+      PARTS.forEach(function (pt) {
+        var poly = clipU !== undefined ? clipHalf(pt.poly, function (q) { return clipU - q[0]; }) : pt.poly;
+        if (poly.length > 2) G.poly(poly.map(map), col, o);
+      });
+    }
+    function tube(G, a, b, w, core, o) {
+      G.path([a, b], { color: G.T.line, w: w + 3, op: o.op, bias: o.bias });
+      G.path([a, b], { color: core, w: w, op: o.op, bias: o.bias - 0.01 });
+    }
+    function curl(G, c, tdir, n, size, o) {
+      var pts = [];
+      for (var i = 0; i <= 7; i++) {
+        var a = i / 7 * 1.6 * Math.PI, r = size * (1 - i / 10);
+        pts.push(add(c, add(mul(tdir, r * Math.cos(a)), mul(n, size + r * Math.sin(a)))));
+      }
+      G.path(pts, o);
+    }
+
+    WL.define("tiles", {
+      cam: { yaw: 10, pitch: 52, S: 60, amp: 0, cy: 0.5, at: function (t) { var c = camAt(t); return { z: c[4], pitch: c[5], yaw: c[6] }; } },
+      draw: function (g0, t) {
+        var cam = camAt(t), G = wrap(g0, [cam[1], cam[2], cam[3]]), T = g0.T, px = g0.S, V = g0.V;
+
+        // ---- table grid
+        for (var gx = -9; gx <= 6.01; gx += 1) G.path([[gx, -7, 0], [gx, 6, 0]], { color: T.grid, w: 1, bias: 100 });
+        for (var gy = -7; gy <= 6.01; gy += 1) G.path([[-9, gy, 0], [6, gy, 0]], { color: T.grid, w: 1, bias: 100 });
+
+        // ---- 3D fold parameters (roof + walls lift cleanly from z=0, then front/back flaps close)
+        var fRoof = eio(seg(t, FOLD_T0, FOLD_T0 + 0.13));
+        var fWall = eio(seg(t, FOLD_T0 + 0.02, FOLD_T0 + 0.14));
+        var fEnd  = eio(seg(t, FOLD_T0 + 0.07, FOLD_T1));
+        var tabOp = 1 - seg(t, FOLD_T0 + 0.06, FOLD_T0 + 0.13);
+
+        // ---- soft rectangular shadow under the standing house
+        if (fRoof > 0.05) {
+          var hw = Math.SQRT2 * S * 1.08, hl = 2 * S * 1.06;
+          G.poly([[-hw, -hl, 0.002], [hw, -hl, 0.002], [hw, hl, 0.002], [-hw, hl, 0.002]], "ink", { flat: true, stroke: false, op: 0.26 * fRoof, bias: 90 });
+        }
+
+        // ---- glue tabs (visible while flat & early fold, tucking cleanly away as the house closes)
+        if (tabOp > 0.01) {
+          TABS.forEach(function (tb) {
+            var tPts = tb.poly.map(function (uv) { return foldHousePt(tb.pIdx, uv[0], uv[1], fRoof, fWall, fEnd, 0.002); });
+            G.poly(tPts, "sky", { flat: true, w: 1.0, op: 0.72 * tabOp, bias: 5 });
+          });
+        }
+
+        // ---- render the 8 house net panels
+        var panelNorms = [];
+        var panelDepths = [];
+        var panelVis = [];
+        var isClosed = fEnd > 0.45;
+        for (var pIdx = 0; pIdx < PANELS.length; pIdx++) {
+          var nrm = panelOutNormal(pIdx, fRoof, fWall, fEnd);
+          panelNorms.push(nrm);
+          var vis = !isClosed || dot(nrm, V) > 0.005;
+          panelVis.push(vis);
+          var pts3 = PANELS[pIdx].map(function (uv) { return foldHousePt(pIdx, uv[0], uv[1], fRoof, fWall, fEnd, 0.003); });
+          var dp = 0;
+          pts3.forEach(function (pt) { dp += G.P(pt)[2]; });
+          panelDepths.push(dp / pts3.length);
+          if (vis) G.poly(pts3, "paper", { w: 1.5, flat: fRoof < 0.05 });
+        }
+
+        // ---- faint crease lines while flat / early fold
+        if (fEnd < 0.9) {
+          CREASES.forEach(function (cr) {
+            var a3 = foldHousePt(cr[0], cr[1][0], cr[1][1], fRoof, fWall, fEnd, 0.006);
+            var b3 = foldHousePt(cr[0], cr[2][0], cr[2][1], fRoof, fWall, fEnd, 0.006);
+            G.path([a3, b3], { color: T.soft, w: 1.1, op: 0.45 * (1 - fEnd * 0.6), bias: -0.02 });
+          });
+        }
+
+        // ---- stamped Truchet pattern on each panel (clipped & rigidly folded in 3D)
+        PRINTS.forEach(function (P) {
+          var a = printed(P, t);
+          if (a <= 0) return;
+          P.pieces.forEach(function (pc) {
+            var pIdx = pc.pIdx;
+            if (!panelVis[pIdx]) return;
+            var nrm = panelNorms[pIdx];
+            if (dot(nrm, V) <= 0.01) return;
+            var dPanel = panelDepths[pIdx];
+            pc.polys.forEach(function (uvPoly) {
+              var pts3 = uvPoly.map(function (uv) {
+                var fp = foldHousePt(pIdx, uv[0], uv[1], fRoof, fWall, fEnd, 0.003);
+                return add(fp, mul(nrm, 0.008));
+              });
+              var dTile = 0;
+              pts3.forEach(function (pt) { dTile += G.P(pt)[2]; });
+              dTile /= pts3.length;
+              G.poly(pts3, "zing", { flat: fRoof < 0.05, stroke: false, op: a, bias: (dPanel - 0.02) - dTile });
+            });
+          });
+        });
+
+        // ---- cutting mat
+        var mw = 1.15, md = 0.9, mo = 1 - seg(t, 0.42, 0.48);
+        if (mo > 0) {
+          G.poly([[MC[0] - mw, MC[1] - md, 0.003], [MC[0] + mw, MC[1] - md, 0.003], [MC[0] + mw, MC[1] + md, 0.003], [MC[0] - mw, MC[1] + md, 0.003]], "sky", { flat: true, op: mo, bias: 60 });
+          for (var mg = 1; mg < 9; mg++) G.path([[MC[0] - mw + mg * 0.25, MC[1] - md, 0.004], [MC[0] - mw + mg * 0.25, MC[1] + md, 0.004]], { color: T.soft, w: 1, op: 0.35 * mo, bias: 59 });
+          for (mg = 1; mg < 7; mg++) G.path([[MC[0] - mw, MC[1] - md + mg * 0.25, 0.004], [MC[0] + mw, MC[1] - md + mg * 0.25, 0.004]], { color: T.soft, w: 1, op: 0.35 * mo, bias: 59 });
+        }
+
+        // ---- the stamp
+        var pose = stampPose(t), Bs = basis(pose.alpha, pose.psi), SC = pose.C, sop = pose.op * seg(t, 0.01, 0.035);
+        function lp(a, b, cN) { return add(SC, add(add(mul(Bs.A, a), mul(Bs.B, b)), mul(Bs.N, cN))); }
+        function slab(c0, c1, mat, o) { G.box8([lp(-H, -H, c0), lp(H, -H, c0), lp(H, H, c0), lp(-H, H, c0), lp(-H, -H, c1), lp(H, -H, c1), lp(H, H, c1), lp(-H, H, c1)], mat, o); }
+        var stBias = pose.alpha > 90 ? -40 : 0;
+        if (sop > 0.01) {
+          slab(-RUB - MOUNT, -RUB, "wood", { op: sop, bias: stBias });
+          slab(-RUB, 0, "brand", { op: sop, bias: stBias });
+        }
+        var faceMap = function (q) { return lp((q[0] - 0.5) * SQ, (q[1] - 0.5) * SQ, 0.003); };
+        var faceUp = dot(Bs.N, V) > 0.05, fb = stBias - 2;
+        if (faceUp && sop > 0.01) {
+          var clr = eio(seg(t, CLEAR[0], CLEAR[1]));
+          if (clr > 0) {
+            var bg = clipHalf([[0, 0], [1, 0], [1, 1], [0, 1]], function (q) { return clr * 1.02 - q[0]; });
+            if (bg.length > 2) G.poly(bg.map(faceMap), "sky", { flat: true, stroke: false, op: sop, bias: fb });
+            tileDraw(G, faceMap, "brand", { flat: true, stroke: false, op: sop, bias: fb - 0.5 }, clr * 1.02);
+          }
+          var rollX = lerp(-0.25, 1.25, seg(t, INK[0], INK[1]));
+          if (t > INK[0]) tileDraw(G, faceMap, "zing", { flat: true, stroke: false, op: sop, bias: fb - 1 }, rollX);
+          PARTS.forEach(function (pt, i) {
+            var cp = seg(t, CUT_T[i][0], CUT_T[i][1]);
+            if (cp <= 0) return;
+            [pt.L, pt.R].forEach(function (ln) {
+              var n = Math.max(2, Math.round(cp * (ln.length - 1)) + 1);
+              G.path(ln.slice(0, n).map(faceMap), { color: "ink", w: 0.011 * px, op: sop, bias: fb - 1.5 });
+            });
+          });
+        }
+
+        // ---- step 1: the gouge, with curls of rubber
+        var gOn = seg(t, CARVE0 - 0.018, CARVE0) * (1 - seg(t, CARVE1, CARVE1 + 0.018));
+        if (gOn > 0.01) {
+          var tip, dir;
+          for (var i = 0; i < CUT_T.length; i++) {
+            var ln = PARTS[i].c;
+            if (t < CUT_T[i][0]) {
+              var prevEnd = i ? PARTS[i - 1].c[PARTS[i - 1].c.length - 1] : [1.2, 1.3], hs = seg(t, i ? CUT_T[i - 1][1] : CARVE0 - 0.018, CUT_T[i][0]);
+              var q0 = faceMap(prevEnd), q1 = faceMap(ln[0]);
+              tip = add(mix3(q0, q1, eio(hs)), mul(Bs.N, 0.2 * Math.sin(Math.PI * hs)));
+              dir = norm(sub(faceMap(ln[1]), q1));
+              break;
+            }
+            if (t <= CUT_T[i][1]) {
+              var cp = seg(t, CUT_T[i][0], CUT_T[i][1]), fi = cp * (ln.length - 1), j = Math.min(ln.length - 2, Math.floor(fi));
+              var qa = ln[j], qb = ln[j + 1], fr = fi - j;
+              tip = faceMap([lerp(qa[0], qb[0], fr), lerp(qa[1], qb[1], fr)]);
+              dir = norm(sub(faceMap(qb), faceMap(qa)));
+              break;
+            }
+          }
+          if (!tip) {
+            var last = PARTS[PARTS.length - 1].c;
+            tip = add(faceMap(last[last.length - 1]), mul(Bs.N, 0.55 * seg(t, CARVE1, CARVE1 + 0.018)));
+            dir = [1, 0, 0];
+          }
+          var hdl = norm(add(mul(dir, -0.75), mul(Bs.N, 0.66))), gb = fb - 6;
+          G.path([tip, add(tip, mul(hdl, 0.18))], { color: T.line, w: 0.028 * px, op: gOn, bias: gb });
+          tube(G, add(tip, mul(hdl, 0.18)), add(tip, mul(hdl, 0.88)), 0.07 * px, "wood", { op: gOn, bias: gb - 0.1 });
+        }
+        var brush = seg(t, CLEAR[0], CLEAR[0] + 0.018);
+        if (faceUp && t > CARVE0 && brush < 1) {
+          for (var e = 0; e < 30; e++) {
+            var te = CARVE0 + e * 0.0028, ci = -1;
+            for (i = 0; i < CUT_T.length; i++) if (te >= CUT_T[i][0] && te <= CUT_T[i][1]) ci = i;
+            if (ci < 0 || t < te) continue;
+            var cl2 = PARTS[ci].c, cf = seg(te, CUT_T[ci][0], CUT_T[ci][1]) * (cl2.length - 1), cj = Math.min(cl2.length - 2, Math.floor(cf));
+            var pa = faceMap(cl2[cj]), pb = faceMap(cl2[cj + 1]), td = norm(sub(pb, pa)), side = cross(Bs.N, td);
+            var life = seg(t, te, te + 0.022), sgn = e % 2 ? 1 : -1;
+            var pos = add(add(pa, mul(side, sgn * (0.07 + 0.09 * hash(e) * eo(life)))), mul(Bs.N, 0.14 * Math.sin(Math.PI * life)));
+            curl(G, pos, td, Bs.N, 0.02 + 0.011 * hash(e * 3.3), { color: "brand", w: 0.01 * px, op: (1 - brush) * sop, bias: fb - 3 });
+          }
+        }
+
+        // ---- step 2: the ink roller
+        var rOn = seg(t, INK[0] - 0.01, INK[0]) * (1 - seg(t, INK[1], INK[1] + 0.01));
+        if (rOn > 0.01) {
+          var rs = seg(t, INK[0], INK[1]), rr = 0.11, lift = 0.35 * seg(t, INK[1], INK[1] + 0.01) + 0.35 * (1 - seg(t, INK[0] - 0.01, INK[0]));
+          var rc = [MC[0] - H + lerp(-0.25, 1.25, rs) * SQ, MC[1], RUB + MOUNT + rr + lift], rb = fb - 6, RL = 0.56;
+          var body = [];
+          for (var k = 0; k < 14; k++) {
+            var a0 = k / 14 * TAU, a1 = (k + 1) / 14 * TAU;
+            var p0 = [rc[0] + rr * Math.cos(a0), rc[2] + rr * Math.sin(a0)], p1 = [rc[0] + rr * Math.cos(a1), rc[2] + rr * Math.sin(a1)];
+            G.poly([[p0[0], MC[1] - RL, p0[1]], [p1[0], MC[1] - RL, p1[1]], [p1[0], MC[1] + RL, p1[1]], [p0[0], MC[1] + RL, p0[1]]], "zing", { stroke: false, op: rOn, bias: rb });
+            body.push([p0[0], MC[1] - RL, p0[1]]);
+          }
+          G.poly(body, "zing", { op: rOn, bias: rb - 0.5 });
+          var yoke = [rc[0] - 0.35, MC[1], rc[2] + 0.28];
+          [MC[1] - RL - 0.04, MC[1] + RL + 0.04].forEach(function (y) {
+            G.path([[rc[0], y, rc[2]], [rc[0] - 0.16, y, rc[2] + 0.16], [yoke[0], MC[1] + (y - MC[1]) * 0.15, yoke[2]]], { color: T.line, w: 0.028 * px, op: rOn, bias: rb - 0.7 });
+          });
+          tube(G, yoke, [rc[0] - 0.9, MC[1], rc[2] + 0.62], 0.075 * px, "wood", { op: rOn, bias: rb - 0.8 });
+        }
+
+        // ---- step 3: the arrow on the back of the stamp shows its turn
+        if (sop > 0.01 && dot(Bs.N, V) < -0.05) {
+          var AR = [[-0.06, -0.24], [0.06, -0.24], [0.06, 0.02], [0.18, 0.02], [0, 0.28], [-0.18, 0.02], [-0.06, 0.02]];
+          G.poly(AR.map(function (q) { return lp(q[0], -q[1], -RUB - MOUNT - 0.004); }), "#FF6000", { flat: true, stroke: false, op: sop, bias: stBias - 3 });
+        }
+      }
+    });
+  }
+
+  function install() {
+    if (!window.WL || !window.WL.define || !window.WL.U) return false;
+    if (window.__wlTilesV353Installed) return true;
+    window.__wlTilesV353Installed = true;
+    defineTilesScene();
+    return true;
+  }
+
+  if (!install()) {
+    var s = document.getElementById("wl-motion");
+    if (s) s.addEventListener("load", install);
+    var iv = setInterval(function () { if (install()) clearInterval(iv); }, 25);
+  }
+})();
+</script> <!-- live challenge animations: bump ?v= when rebuilt -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300..700&display=swap" rel="stylesheet">
@@ -3805,9 +4320,10 @@ var DRAW = {
     ],
     closed: ["2026-10-01", "2026-12-25", "2026-12-26"],
     // v314: not available (shown greyed and hatched): every session up to and including "until", and single sessions by date and start time
-    unavailable: { until: "2026-11-20", days: ["2026-11-28", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-07", "2026-12-08", "2026-12-10", "2026-12-11", "2026-12-14"],
+    unavailable: { until: "2026-12-19", days: ["2026-11-28", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-07", "2026-12-08", "2026-12-10", "2026-12-11", "2026-12-14"],
       slots: ["2026-11-21 10:00", "2026-11-21 14:00", "2026-11-21 16:00", "2026-11-27 16:00", "2026-11-23 16:00", "2026-11-23 18:00", "2026-11-24 16:00", "2026-11-24 18:00", "2026-11-26 16:00", "2026-11-26 18:00", "2026-11-27 18:00",
-      "2026-12-01 18:00", "2026-12-03 16:00", "2026-12-03 18:00"] },
+      "2026-12-01 18:00", "2026-12-03 16:00", "2026-12-03 18:00",
+      "2026-12-21 16:00", "2026-12-21 18:00", "2026-12-22 16:00", "2026-12-22 18:00", "2026-12-24 16:00", "2026-12-24 18:00"] },
     taken: {}                            // by date and start time, e.g. "2026-10-06 16:00": 4 means 4 of the 7 seats in that class are booked
   };
   var WORKSHOP = 3;                      // the workshop's filter chip, after the three stages
@@ -3855,7 +4371,7 @@ var DRAW = {
       var h = demoHash("c" + s.stage + s.day + s.from), wk = Math.max(0, Math.floor((d - new Date(2026, 10, 21)) / 6048e5));
       return Math.min(max - 1, 2 + (h % 2) + Math.floor(wk / (2 + (h >> 3) % 2)));   // never an empty class
     };
-    var isOff = function (d, s) { return !isCamp(s) && (dkey(d) <= BOOK.unavailable.until || BOOK.unavailable.days.indexOf(dkey(d)) >= 0 || BOOK.unavailable.slots.indexOf(dkey(d) + " " + s.from) >= 0); };
+    var isOff = function (d, s) { return dkey(d) <= BOOK.unavailable.until || (!isCamp(s) && (BOOK.unavailable.days.indexOf(dkey(d)) >= 0 || BOOK.unavailable.slots.indexOf(dkey(d) + " " + s.from) >= 0)); };
     var leftFor = function (d, s) {
       if (isOff(d, s)) return 0;   // v314
       if (isCamp(s)) return s.seats - (s.taken || 0);   // the holiday workshops show their real places
