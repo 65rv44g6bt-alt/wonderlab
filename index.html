@@ -1354,7 +1354,7 @@ video.is-waiting { opacity: 0 !important; }
 .cal-slot.is-off { position: relative; opacity: 1; }   /* v317: the lines over the text and dot */
 .cal-slot.is-off::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   background: repeating-linear-gradient(135deg, rgba(100, 100, 100, 0.45) 0 1px, transparent 1px 2.75px); }
-.cal-grid .cal-slot.cal-camp.is-off::after { background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.55) 0 1px, transparent 1px 2.75px); }
+.cal-grid .cal-slot.cal-camp.is-off::after { background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.85) 0 1.5px, transparent 1.5px 3.2px); }
 .cal-slot.cal-gap { visibility: hidden; pointer-events: none; }
 /* v273: holiday workshops: one bar across their days (Mon to Thu), laid over an empty slot in each day so every day keeps
    the bar's row; the bar sits on the grid itself (placed by JS from those slots), so no day's corners clip it */
@@ -1391,13 +1391,11 @@ video.is-waiting { opacity: 0 !important; }
 @media (min-width: 901px) and (max-width: 1199px) { .cal-key { gap: 4px; } .cal-key .chip { gap: 5px; padding: 5px 9px; font-size: 0.78rem; } .cal-key .chip small { display: none; } }
 @media (min-width: 901px) and (max-width: 979px) { .cal-key .chip { gap: 4px; padding: 5px 7px; font-size: 0.72rem; } .cal-key .chip::before { width: 7px; height: 7px; } }
 @media (max-width: 380px) { .cal-slot { font-size: 0.6rem; padding-left: 4px; } }
-/* narrow day cells: a colour bar on the left instead of the dot, so the start time keeps the room */
-@media (min-width: 901px) and (max-width: 1199px), (max-width: 640px) {
-  .cal-slot { gap: 0; padding: 4px 3px 4px 5px; justify-content: center; box-shadow: inset 3px 0 0 var(--dot); }
-  .cal-slot .dot { display: none; }
+/* keep colour dots at every screen width (no left colour bar) */
+@media (min-width: 901px) and (max-width: 1199px) {
+  .cal-slot { gap: 4px; padding: 4px; justify-content: center; }
+  .cal-slot .dot { width: 7px; height: 7px; }
   .cal-slot .t { overflow: visible; }
-  .cal-slot:hover:not(:disabled) { box-shadow: inset 3px 0 0 var(--dot), inset 0 0 0 1px var(--ink); }
-  .cal-slot.in-course { box-shadow: inset 3px 0 0 var(--dot), inset 0 0 0 2px var(--orange); }
 }
 @media (max-width: 600px) { .cal-key { flex-wrap: wrap; } .cal-key .chip { padding: 6px 10px; font-size: 0.8rem; } }
 .cal-note { margin: 10px 0 0; padding-left: 1.1em; font-size: 0.84rem; color: var(--ink-soft); }
