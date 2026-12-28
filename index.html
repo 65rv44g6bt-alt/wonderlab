@@ -2046,7 +2046,6 @@ footer { background: var(--deep); color: var(--on-navy-soft); padding: clamp(44p
 })();
 </script>
 
-<div class="xmas-bar"><a class="btn hg-xmas" id="hg-xmas" href="#bookings">⭐ Christmas Workshops Bookings ⭐</a></div>   <!-- v312: between the hero and Approach -->
 <section class="section" id="approach">
   <div class="wrap">
     <div class="head" data-cascade><h2>Approach<span class="dot">.</span></h2></div>
@@ -4640,10 +4639,8 @@ var DRAW = {
               "<span><em>" + money(q.price / q.sessions) + "/class</em></span>" +
               "<small><strong>" + short(pick) + "</strong> to <strong>" + short(end) + "</strong> &middot; covers " + q.challenges + " challenges</small></button>";
           }).join("") + "</div>" +
-          (BOOK.plans[plan].trial
-            ? tail   // v263: no credit note
-            : also +
-              '<div class="bp-row"><p>Invite friends, get a discount.<small class="bp-each"></small></p>' + stepper("friend") + "</div>" + tail);
+          (BOOK.plans[plan].trial ? "" : also) +
+          '<div class="bp-row"><p>Invite friends, get a discount.<small class="bp-each"></small></p>' + stepper("friend") + "</div>" + tail;
         friends = Math.min(friends, maxFriends());
       }
       bpStrips(s);
@@ -4669,24 +4666,24 @@ var DRAW = {
         var g = GROUPS[s.stage], run = course(pick);
         // the price is for this child only; friends and siblings joining book and pay on their own, and set the discount
         var P = BOOK.plans[plan], base = P.price, rate = BOOK.off[Math.min(friends, BOOK.off.length - 1)];
-        if (P.trial) {
-          bookPanel.querySelector(".bp-line").textContent = "Trial class, one session";
-          bookPanel.querySelector(".bp-total").textContent = money(P.price);
-          bookPanel.querySelector(".bp-pay").textContent = "";
-          bookPanel.querySelector(".bp-cta").href = "https://wa.me/85267533727?text=" + encodeURIComponent("Hi Julien, I'd like to book a trial class for " +
-            g.name + " (" + g.ages + ") on " + DAYS[s.day] + " " + short(run[0]) + " " + run[0].getFullYear() + ", " + hours(s) + ". " + money(P.price) + ".");
-          return;
-        }
         total = base * (1 - rate);
         n = friends;
-        line = "Price per student for " + P.sessions + " sessions";
-        each = " · (" + money(total / P.sessions) + "/class)";
         pay = rate ? "Payment is due once your invited friends are confirmed." : "";
         bookPanel.querySelector(".bp-each").innerHTML = rate ? "each enjoys <b>" + Math.round(rate * 100) + "% off</b>" : "";
-        msg = "Hi Julien, I'd like to book the " + g.name + " " + P.sessions + " sessions (" + g.ages + "), " + DAYS[s.day] + "s " + hours(s) +
-          ", from " + short(run[0]) + " to " + short(run[run.length - 1]) + " " + run[run.length - 1].getFullYear() +
-          ", for my child" + (friends ? ", with " + friends + (friends === 1 ? " friend" : " friends") + " invited (they book separately), " + Math.round(rate * 100) + "% referral discount" : "") +
-          ". Total " + money(total) + ".";
+        if (P.trial) {
+          line = "Trial class, one session";
+          msg = "Hi Julien, I'd like to book a trial class for " +
+            g.name + " (" + g.ages + ") on " + DAYS[s.day] + " " + short(run[0]) + " " + run[0].getFullYear() + ", " + hours(s) +
+            (friends ? ", with " + friends + (friends === 1 ? " friend" : " friends") + " invited (they book separately), " + Math.round(rate * 100) + "% referral discount" : "") +
+            ". Total " + money(total) + ".";
+        } else {
+          line = "Price per student for " + P.sessions + " sessions";
+          each = " · (" + money(total / P.sessions) + "/class)";
+          msg = "Hi Julien, I'd like to book the " + g.name + " " + P.sessions + " sessions (" + g.ages + "), " + DAYS[s.day] + "s " + hours(s) +
+            ", from " + short(run[0]) + " to " + short(run[run.length - 1]) + " " + run[run.length - 1].getFullYear() +
+            ", for my child" + (friends ? ", with " + friends + (friends === 1 ? " friend" : " friends") + " invited (they book separately), " + Math.round(rate * 100) + "% referral discount" : "") +
+            ". Total " + money(total) + ".";
+        }
       }
       bookPanel.querySelector("output").textContent = n;
       bookPanel.querySelector('[data-step="-1"]').disabled = isCamp(s) ? kids <= 1 : isWs(s) ? pairs <= 1 : friends <= 0;
